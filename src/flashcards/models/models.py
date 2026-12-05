@@ -9,6 +9,8 @@ from sqlalchemy import (
     Text,
     Boolean,
     Enum as SQLEnum,
+    UniqueConstraint,
+    CheckConstraint,
     false,
     func
 )
@@ -48,13 +50,46 @@ class Difficulty(Enum):
     MEDIUM = "Medium"
     HARD = "Hard"
 
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "CHAR_LENGTH(name) BETWEEN 3 AND 32",
+            name="name_length"
+        ),
+        CheckConstraint(
+            "REGEXP_LIKE(name, '^[a-z][a-z0-9_-]*[a-z0-9]$', 'c')",
+            name="name_allowed_chars"
+        ),
+    )
+
+    decks: Mapped[List["Deck"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+    def __repr__(self) -> str:
+        return f"User(id={self.id!r}, name={self.name!r}, email={self.email!r})"
+
 class Deck(TimestampMixin, Base):
     __tablename__ = "decks"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
 
+    __table_args__ = (
+        UniqueConstraint("name", "user_id"),
+    )
+
+    user: Mapped["User"] = relationship(back_populates="decks")
     cards: Mapped[List["Card"]] = relationship(
         back_populates="deck", cascade="all, delete-orphan"
     )
