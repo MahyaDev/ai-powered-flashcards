@@ -5,6 +5,9 @@
   <img src="https://img.shields.io/badge/SQLAlchemy-D71F00?style=flat-square&logo=sqlalchemy&logoColor=white" alt="SQLAlchemy">
   <img src="https://img.shields.io/badge/MySQL-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL">
   <img src="https://img.shields.io/badge/Pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="Pytest">
+  <a href="https://github.com/MahyaDev/ai-powered-flashcards/actions/workflows/tests.yml">
+  <img src="https://github.com/MahyaDev/ai-powered-flashcards/actions/workflows/tests.yml/badge.svg" alt="Tests">
+</a>
 </p>
 
 A Python-based flashcard application built with SQLAlchemy 2.0 and MySQL.
@@ -48,7 +51,7 @@ ai-powered-flashcards/
 
 ## Setup
 
-Requires Python 3.11+.
+Requires Python 3.11+ and MySQL.
 
 ### 1. Clone the repository and install the project
 
@@ -101,8 +104,16 @@ Edit `.env` and configure your database connection:
 
 ```dotenv
 DATABASE_URL=mysql+pymysql://user:password@localhost:3306/flashcards
+TEST_DATABASE_URL=mysql+pymysql://user:password@localhost:3306/flashcards_test
 SQL_ECHO=false
 ```
+
+- `DATABASE_URL` is used for the application's main database.
+- `TEST_DATABASE_URL` is used exclusively for automated tests.
+
+Create both databases in MySQL before using them.
+
+**Important:** Use a separate database for testing. The test fixtures create and drop database tables during the test session. Do not point `TEST_DATABASE_URL` to your development database.
 
 Special characters in the password must be URL-encoded (e.g., `@` becomes `%40`).
 
@@ -116,10 +127,12 @@ python -c "from flashcards.database.connection import init_db; init_db()"
 
 ## Running the Tests
 
-Run the test suite with:
+Tests use MySQL and require a running MySQL server and a separately configured test database.
+
+Make sure `TEST_DATABASE_URL` is configured in your environment or `.env` file, then run:
 
 ```bash
 pytest
 ```
 
-Tests use in-memory SQLite, so no MySQL server or `.env` file is required.
+The test fixtures manage the test database tables and isolate individual tests using transactions.
