@@ -1,49 +1,79 @@
+import os
 import pytest
-from sqlalchemy import create_engine, event
+import uuid
+from dotenv import load_dotenv
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool, ConnectionPoolEntry
-from sqlalchemy.engine import Engine
-from collections.abc import Generator
-from sqlite3 import (
-    Connection as SQLiteConnection,
-    Cursor as SQLiteCursor
+from flashcards.models.models import Base, User, Deck
+
+load_dotenv()
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+
+if not TEST_DATABASE_URL:
+    raise RuntimeError("The TEST_DATABASE_URL variable has not been defined in the .env file.")
+
+engine = create_engine(
+    TEST_DATABASE_URL,
+    echo=False,
+    pool_pre_ping=True
 )
-from flashcards.models.models import Base
+
+TestSessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    expire_on_commit=False
+)
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_db():
+    Base.metadata.create_all(bind=engine)
+
+    yield
+
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
 
 @pytest.fixture
-def engine() -> Generator[Engine, None, None]:
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool
+def session():
+    connection = engine.connect()
+    transaction = connection.begin()
+
+    session = TestSessionLocal(
+        bind=connection,
+        join_transaction_mode="create_savepoint"
     )
 
-    @event.listens_for(engine, "connect")
-    def _set_sqlite_pragma(
-        dbapi_connection: SQLiteConnection,
-        connection_record: ConnectionPoolEntry
-    ) -> None:
-        cursor: SQLiteCursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
-
-    try:
-        Base.metadata.create_all(bind=engine)
-        yield engine
-    finally:
-        engine.dispose()
-
-@pytest.fixture
-def session(engine: Engine) -> Generator[Session, None, None]:
-    TestSessionLocal = sessionmaker(
-        bind=engine,
-        autoflush=False,
-        expire_on_commit=False
-    )
-
-    session = TestSessionLocal()
     try:
         yield session
     finally:
-        session.rollback()
         session.close()
+        if transaction.is_active:
+            transaction.rollback()
+        connection.close()
+
+@pytest.fixture
+def make_user(session: Session):
+    def _make_user(**kwargs) -> User:
+        unique = uuid.uuid4().hex[:8]
+        kwargs.setdefault("name", f"test_user_{unique}")
+        kwargs.setdefault("email", f"test.user.{unique}@example.com")
+        user = User(**kwargs)
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        return user
+    return _make_user
+
+@pytest.fixture
+def make_deck(session: Session, make_user):
+    def _make_deck(**kwargs) -> Deck:
+        if "user" not in kwargs and "user_id" not in kwargs:
+            kwargs["user"] = make_user()
+        kwargs.setdefault("name", "Test Deck")
+        deck = Deck(**kwargs)
+        session.add(deck)
+        session.commit()
+        session.refresh(deck)
+        return deck
+    return _make_deck
